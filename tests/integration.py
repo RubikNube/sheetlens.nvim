@@ -129,6 +129,10 @@ class Integration(unittest.TestCase):
         self.assertEqual(self.call("get_cell", "F1")["raw"], "shared!")
         self.call("set_cell", "B1", text="21")
         self.assertEqual(self.call("get_cell", "C1")["display"], "~20")
+        copied = self.call("copy_range", "C1", rows=1, cols=1)
+        self.assertEqual(copied["text"], "20")
+        self.call("paste_range", "A10", snapshot=copied["snapshot"])
+        self.assertEqual(self.call("get_cell", "A10")["raw"], "=B1*2")
         self.call("save")
         with ZipFile(self.path) as new:
             self.assertNotIn("xl/calcChain.xml", new.namelist())
@@ -145,14 +149,18 @@ class Integration(unittest.TestCase):
         book.active["B1"] = "=A1*2"
         book.save(self.path)
         self.start()
-        self.call("set_cell", "A1", text="21")
+        self.call("paste_range", "A1", text="21")
+        self.call("paste_range", "A2", text="42\tTRUE\t84")
+        copied = self.call("copy_range", "A2", rows=1, cols=3)
+        self.call("paste_range", "A3", snapshot=copied["snapshot"])
         self.call("set_cell", "C1", text="=A1+B1")
         self.call("save")
         folder = self.path.parent
         subprocess.run(["soffice", "-env:UserInstallation=" + (folder / "profile").as_uri(),
                         "--headless", "--convert-to", "csv", "--outdir", str(folder),
                         str(self.path)], check=True, timeout=30)
-        self.assertEqual(self.path.with_suffix(".csv").read_text().strip(), "21,42,63")
+        self.assertEqual(self.path.with_suffix(".csv").read_text().splitlines(),
+                         ["21,42,63", "42,TRUE,84", "42,TRUE,84"])
 
     def test_conflict(self):
         self.start()
@@ -175,14 +183,53 @@ class Integration(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.call("clear_cell")
 
-    def test_neovim(self):
-        env = dict(os.environ, SHEETLENS_BIN=str(BIN), SHEETLENS_TEST=str(self.path),
+    def test_atomic_paste(self):
+        self.start()
+        self.call("paste_range", "A1", text="42\t\n12\t3")
+        self.assertEqual(self.call("get_cell", "B1")["raw"], "")
+        self.assertFalse(self.call("undo")["dirty"])
+        self.assertEqual(self.call("get_cell", "B1")["raw"], "10")
+        for addr, options in [
+            ("A1", dict(rows=2, cols=3)), ("D2", {}), ("B8", {}),
+            ("XFD1", {}), ("A1", dict(sheet=2)), ("A1", dict(rows=50001, cols=2))
+        ]:
+            with self.assertRaises(ValueError):
+                self.call("paste_range", addr, text="1\t2", **options)
+        self.assertEqual(self.call("get_cell", "D2")["raw"], "")
+        self.assertEqual(self.call("get_cell", "B8")["raw"], "")
+        self.assertTrue(self.call("redo")["dirty"])
+        self.call("save")
+        self.assertTrue(self.call("undo")["dirty"])
+        self.assertEqual(self.call("get_cell", "B1")["raw"], "10")
+        self.assertFalse(self.call("redo")["dirty"])
+        self.assertFalse(self.call("paste_range", text="")["dirty"])
+
+    def test_no_provider(self):
+        self.neovim("no_provider")
+
+    def test_clipboard(self):
+        other = self.path.with_name("Other.xlsx")
+        other.write_bytes(self.original)
+        self.neovim("clipboard", SHEETLENS_OTHER=str(other))
+        sheet = openpyxl.load_workbook(other)["Empty"]
+        self.assertEqual(sheet["A1"].data_type, "f")
+        self.assertEqual(sheet["B1"].value, 12)
+        self.assertIs(sheet["C1"].value, True)
+        self.assertEqual(sheet["B2"].data_type, "s")
+        self.assertEqual(sheet["B2"].value, "=1+1")
+        self.assertEqual(sheet["C2"].value, datetime.date(2024, 2, 29))
+
+    def neovim(self, script, **extra):
+        env = dict(os.environ, **extra, SHEETLENS_BIN=str(BIN), SHEETLENS_TEST=str(self.path),
                    NVIM_LOG_FILE=str(self.path.parent / "nvim.log"))
         subprocess.run(["nvim", "--headless", "-i", "NONE", "-u", "NONE",
                         "--cmd", "set loadplugins",
                         "--cmd", "lua vim.opt.rtp:prepend(vim.fn.getcwd()); require('sheetlens').setup({backend=vim.env.SHEETLENS_BIN})",
-                        str(self.path), "+luafile tests/headless.lua"],
+                        str(self.path), f"+luafile tests/{script}.lua"],
                        env=env, cwd=ROOT, timeout=30, check=True)
+
+    def test_neovim(self):
+        self.neovim("headless")
         self.verify()
         self.assertEqual(openpyxl.load_workbook(self.path).active["B4"].value, 42)
 

@@ -1,5 +1,6 @@
 local api = vim.api
 local M = {}
+local selection = require("sheetlens.selection")
 local ns = api.nvim_create_namespace("sheetlens")
 
 function M.column(n)
@@ -78,10 +79,10 @@ function M.draw(s)
   local grid = opts.grid
   local w = api.nvim_win_get_width(win)
   local height = api.nvim_win_get_height(win)
+  local bar_visible = opts.formula_bar or s.anchor
   local header = grid.show_column_headers and 1 or 0
   local gutter = grid.show_row_numbers and 8 or 0
-  local rows =
-    math.max(1, height - header - (opts.formula_bar and 1 or 0) - (opts.sheet_bar and 1 or 0))
+  local rows = math.max(1, height - header - (bar_visible and 1 or 0) - (opts.sheet_bar and 1 or 0))
   local width = math.max(2, math.min(grid.column_width, grid.max_column_width, w - gutter - 1))
   local cols = math.max(1, math.floor((w - gutter) / (width + 1)))
   p.top, p.left = scroll(p.top, p.row, rows), scroll(p.left, p.col, cols)
@@ -118,6 +119,7 @@ function M.draw(s)
   local function highlight(group, first, last)
     table.insert(spans, { group, #lines, first, last })
   end
+  local area = s.anchor and selection.bounds(s) or s.yank
   local cursor
   for r = p.top - header, p.top + rows - 1 do
     local title = r < p.top
@@ -136,6 +138,18 @@ function M.draw(s)
       line = line .. fit(text, size, cell and cell[4])
       if title then
         highlight(c == p.col and "SheetLensAxis" or "SheetLensHeader", start, #line)
+      elseif
+        area
+        and area.sheet == s.sheet
+        and r >= area.row
+        and r <= area.bottom
+        and last >= area.col
+        and c <= area.right
+      then
+        highlight(s.anchor and "SheetLensSelection" or "SheetLensYank", start, #line)
+        if r == p.row and c == p.col then
+          cursor = { #lines + 1, start }
+        end
       elseif r == p.row and c == p.col then
         cursor = { #lines + 1, start }
         if grid.highlight_active_cell then
@@ -147,7 +161,18 @@ function M.draw(s)
     end
     table.insert(lines, line)
   end
-  if opts.formula_bar then
+  if s.anchor then
+    local last = M.address({ row = area.bottom, col = area.right })
+    local label = (" SELECT  %s:%s   %d rows × %d columns   %d cells"):format(
+      M.address(area),
+      last,
+      area.rows,
+      area.cols,
+      area.rows * area.cols
+    )
+    highlight("SheetLensFormula", 0, -1)
+    table.insert(lines, fit(label, w, false))
+  elseif opts.formula_bar then
     local bar = " " .. M.address(p) .. "  " .. active.raw
     if active.locked then
       bar = bar .. "  [" .. active.locked .. "]"

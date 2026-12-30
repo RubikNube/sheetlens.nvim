@@ -1,4 +1,5 @@
 mod cell;
+mod clipboard;
 mod workbook;
 mod writer;
 use anyhow::{bail, ensure, Context, Result};
@@ -23,18 +24,41 @@ struct Request {
     cols: u32,
     text: String,
     backup: Option<bool>,
+    snapshot: Option<String>,
 }
 struct Edit {
     sheet: usize,
     p: Pos,
+    changes: Vec<Change>,
+}
+struct Change {
+    p: Pos,
     before: Value,
     after: Value,
+}
+impl Change {
+    fn new(sheet: &workbook::Sheet, p: Pos, after: Value) -> Option<Self> {
+        let before = sheet.value(p);
+        (before != &after).then(|| Self {
+            p,
+            before: before.clone(),
+            after,
+        })
+    }
+}
+impl Edit {
+    fn apply(&self, book: &mut Book, undo: bool) {
+        let s = &mut book.sheets[self.sheet];
+        for change in &self.changes {
+            let value = if undo { &change.before } else { &change.after };
+            s.edit(change.p, value.clone());
+        }
+    }
 }
 struct Session {
     path: PathBuf,
     bytes: Vec<u8>,
     book: Book,
-    clipboard: Option<Value>,
     undo: Vec<Edit>,
     redo: Vec<Edit>,
 }
@@ -55,7 +79,6 @@ impl Session {
             path,
             bytes,
             book,
-            clipboard: None,
             undo: vec![],
             redo: vec![],
         })
@@ -88,14 +111,7 @@ impl Session {
                     (&mut self.redo, &mut self.undo)
                 };
                 let e = from.pop().context("No more changes")?;
-                b.sheets[e.sheet].edit(
-                    e.p,
-                    if undo {
-                        e.before.clone()
-                    } else {
-                        e.after.clone()
-                    },
-                );
+                e.apply(b, undo);
                 let result = json!({"sheet":e.sheet,"pos":e.p,"dirty":b.dirty()});
                 to.push(e);
                 return Ok(result);
@@ -104,14 +120,7 @@ impl Session {
         }
         let p = pos(&q.addr)?;
         match q.op.as_str() {
-            "copy" => {
-                ensure!(
-                    !s.locked.iter().any(|area| cell::contains(*area, p)),
-                    "Unsupported cell"
-                );
-                self.clipboard = Some(s.value(p).clone());
-                Ok(json!({}))
-            }
+            "copy_range" => clipboard::copy(s, mac, p, (q.rows, q.cols)),
             "get_cell" => {
                 let v = s.value(p);
                 let raw = v.raw();
@@ -189,29 +198,30 @@ impl Session {
                 let at = best.context("No matching cell")?;
                 Ok(json!({"pos":at,"addr":address(at)}))
             }
-            "set_cell" | "clear_cell" | "paste" => {
+            "set_cell" | "clear_cell" | "paste_range" => {
                 if let Some(reason) = &b.readonly {
                     bail!("{reason}")
                 }
-                s.check(p)?;
-                let before = s.value(p).clone();
-                let after = match q.op.as_str() {
-                    "clear_cell" => Value::Blank,
-                    "paste" => {
-                        // The clipboard stores a typed snapshot from the original yank.
-                        self.clipboard.clone().context("Yank a cell first")?
-                    }
-                    _ => Value::input(&q.text, s.format(p), mac)?,
+                let changes = if q.op == "paste_range" {
+                    clipboard::paste(s, mac, p, &q)?
+                } else {
+                    s.check(p)?;
+                    let after = if q.op == "clear_cell" {
+                        Value::Blank
+                    } else {
+                        Value::input(&q.text, s.format(p), mac)?
+                    };
+                    Change::new(s, p, after).into_iter().collect()
                 };
-                if before != after {
-                    self.redo.clear();
-                    self.undo.push(Edit {
+                if !changes.is_empty() {
+                    let edit = Edit {
                         sheet: q.sheet,
                         p,
-                        before,
-                        after: after.clone(),
-                    });
-                    b.sheets[q.sheet].edit(p, after);
+                        changes,
+                    };
+                    edit.apply(b, false);
+                    self.redo.clear();
+                    self.undo.push(edit);
                 }
                 Ok(json!({"dirty":b.dirty()}))
             }
@@ -246,4 +256,32 @@ fn main() -> Result<()> {
         stdout.flush()?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn one_history_entry_per_paste() {
+        let mut session = Some(Session {
+            path: PathBuf::new(),
+            bytes: vec![],
+            undo: vec![],
+            redo: vec![],
+            book: Book {
+                sheets: vec![workbook::Sheet::default()],
+                mac: false,
+                readonly: None,
+            },
+        });
+        let mut request = |q| run(&mut session, q).unwrap();
+        request(json!({"op":"paste_range","addr":"B3","text":"1\t2\n3\t4"}));
+        let undo = request(json!({"op":"undo"}));
+        assert_eq!(undo["pos"], json!([3, 2]));
+        assert_eq!(undo["dirty"], false);
+        request(json!({"op":"redo"}));
+        for (addr, raw) in [("B3", "1"), ("C3", "2"), ("B4", "3"), ("C4", "4")] {
+            assert_eq!(request(json!({"op":"get_cell","addr":addr}))["raw"], raw);
+        }
+    }
 }

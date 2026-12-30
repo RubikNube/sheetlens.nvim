@@ -47,7 +47,7 @@ pub fn rich(n: Node) -> String {
         .collect()
 }
 
-#[derive(Clone, Debug, PartialEq, Default)]
+#[derive(Clone, Debug, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Value {
     #[default]
     Blank,
@@ -68,6 +68,12 @@ impl Value {
         }
     }
     pub fn input(s: &str, fmt: Format, mac: bool) -> Result<Self> {
+        Self::parse_input(s, fmt, mac, false)
+    }
+    pub fn external(s: &str, fmt: Format, mac: bool) -> Result<Self> {
+        Self::parse_input(s, fmt, mac, true)
+    }
+    fn parse_input(s: &str, fmt: Format, mac: bool, external: bool) -> Result<Self> {
         ensure!(
             !s.chars()
                 .any(|c| (c < ' ' && !matches!(c, '\n' | '\t' | '\r'))
@@ -77,6 +83,9 @@ impl Value {
         ensure!(s.encode_utf16().count() <= 32767, "Cell content too long");
         if s.is_empty() {
             return Ok(Self::Blank);
+        }
+        if external && s.starts_with(['=', '\'']) {
+            return Ok(Self::Text(s.into()));
         }
         if let Some(t) = s.strip_prefix('\'') {
             return Ok(Self::Text(t.into()));
@@ -91,8 +100,11 @@ impl Value {
         if s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("false") {
             return Ok(Self::Bool(s.eq_ignore_ascii_case("true")));
         }
-        if fmt == Format::Date && s.len() == 10 {
+        if (external || fmt == Format::Date) && s.len() == 10 {
             if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
+                if fmt != Format::Date {
+                    return Ok(Self::Iso(s.into()));
+                }
                 let mut days = (d - base(mac)).num_days();
                 if !mac && days >= 60 {
                     days += 1

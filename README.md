@@ -39,7 +39,11 @@ Once installed, use `nvim budget.xlsx`, `:edit budget.xlsx` or
 | Enter or `i` | Edit the selected value or formula |
 | `c` | Replace the cell, starting with an empty editor |
 | Enter / Escape in the editor | Accept / cancel |
-| `dd yy p` | Clear, copy or paste a cell within this workbook |
+| `dd` | Clear the current cell without changing the clipboard |
+| `yy` / `p` | Copy the current cell / paste at the active cell |
+| `v` or Ctrl-V | Start a rectangular selection, then move with `hjkl` |
+| `y` / `p` / Escape in a selection | Copy / paste / cancel |
+| `"+yy` / `"+p` | Use the system clipboard explicitly |
 | `u` / Ctrl-R | Undo / redo, including across worksheets |
 | `H L gs` | Previous sheet, next sheet or sheet picker |
 | `/` and `n` | Find literal text on this sheet and repeat the search |
@@ -53,13 +57,38 @@ Once installed, use `nvim budget.xlsx`, `:edit budget.xlsx` or
 Type numbers, TRUE/FALSE, or a formula such as `=SUM(B2:B20)`. Enter
 `2026-12-30` in a date-formatted cell. Prefix literal text with an apostrophe
 (e.g. `'=B2`). Empty input clears the cell. Leading-zero identifiers and
-numbers with more than 15 digits default to text. Paste copies a value or
-formula verbatim and keeps the destination style. References do not shift.
+numbers with more than 15 digits default to text.
 
 The grid shows cached formula results when available. A leading `~` marks a
 potentially stale result. The formula bar shows the underlying cell content.
 SheetLens does not evaluate formulas or validate formula syntax. A save clears
 ordinary formula caches and requests recalculation on the next open in Excel.
+
+## Copy and paste
+
+Try `v2j2ly` to copy a 3×3 rectangle. Move to the destination and press `p`.
+One `u` undoes the entire paste. To fill a range, copy a single cell, select
+the destination and press `p`. A multi-cell paste into a selection must match
+its dimensions. Operations are limited to 100,000 cells. A blocked cell or
+invalid range prevents the entire paste.
+
+SheetLens follows Neovim’s `'clipboard'` setting. With `unnamedplus`, plain
+`yy`, selection `y` and `p` use the system clipboard. You can also use
+`"+y` on a selection, `"*` for the primary selection, or a named register
+such as `"ayy` and `"ap`. If the configured provider is missing, ordinary
+copy and paste fall back to an internal clipboard with a warning. Check
+`:checkhealth vim.provider` if system clipboard access fails.
+
+- Other apps receive full displayed values as tab-separated rows. Formulas
+  export their cached result when available, even if stale, or their formula
+  text when no result exists. The grid's stale marker is omitted.
+- Within one Neovim session, SheetLens remembers the original types and
+  formulas across workbooks while the register text matches the last copy.
+  References stay unchanged and destination formatting is preserved.
+- External text is parsed as tab-separated rows. Quote fields containing
+  tabs or newlines and double any embedded quotes. Numbers, booleans and
+  ISO dates are recognized. External formulas stay literal text. Empty fields
+  clear cells, while an empty external clipboard leaves the sheet unchanged.
 
 ## Saving and limitations
 
@@ -92,6 +121,7 @@ require("sheetlens").setup({
   auto_open = true,
   backend = nil, -- defaults to target/release/sheetlens in this plugin
   backup = true,
+  clipboard = { highlight_on_yank = true, highlight_duration = 200 }, -- milliseconds
   formula_bar = true,
   sheet_bar = true,
   grid = {
@@ -104,6 +134,12 @@ require("sheetlens").setup({
   keymaps = {
     edit = "<CR>",
     clear = "dd",
+    copy = "yy",
+    paste = "p",
+    select = "v",
+    select_block = "<C-v>",
+    copy_selection = "y",
+    cancel_selection = "<Esc>",
     next_sheet = "L",
     prev_sheet = "H",
     select_sheet = "gs",

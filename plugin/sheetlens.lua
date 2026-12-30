@@ -13,6 +13,8 @@ for name, link in pairs({
   Header = "Title",
   Axis = "IncSearch",
   Cell = "Visual",
+  Selection = "Visual",
+  Yank = "IncSearch",
   Formula = "String",
 }) do
   vim.api.nvim_set_hl(0, "SheetLens" .. name, { default = true, link = link })

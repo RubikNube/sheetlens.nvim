@@ -1,6 +1,8 @@
 local api = vim.api
 local backend = require("sheetlens.backend")
 local grid = require("sheetlens.grid")
+local clipboard = require("sheetlens.clipboard")
+local selection = require("sheetlens.selection")
 local editor = require("sheetlens.editor")
 local M = {}
 local group = api.nvim_create_augroup("SheetLens", { clear = true })
@@ -9,6 +11,7 @@ local defaults = {
   formula_bar = true,
   sheet_bar = true,
   backup = true,
+  clipboard = { highlight_on_yank = true, highlight_duration = 200 },
   grid = {
     column_width = 14,
     max_column_width = 40,
@@ -22,6 +25,10 @@ local defaults = {
     replace = "c",
     clear = "dd",
     copy = "yy",
+    select = "v",
+    select_block = "<C-v>",
+    copy_selection = "y",
+    cancel_selection = "<Esc>",
     paste = "p",
     next_sheet = "L",
     prev_sheet = "H",
@@ -45,13 +52,17 @@ local config = vim.deepcopy(defaults)
 
 local function mappings(s)
   local keys, help = s.config.keymaps, {}
-  local function map(name, fn)
+  local function map(name, fn, end_selection)
     local key = keys[name]
     if not key then
       return
     end
     table.insert(help, key .. "  " .. name:gsub("_", " "))
     vim.keymap.set("n", key, function()
+      if end_selection and s.anchor then
+        selection.finish(s)
+        s.draw()
+      end
       local ok, err = pcall(fn)
       if not ok then
         vim.notify(tostring(err), vim.log.levels.WARN)
@@ -97,32 +108,43 @@ local function mappings(s)
   end
   map("edit", function()
     editor.open(s)
-  end)
+  end, true)
   map("insert", function()
     editor.open(s)
-  end)
+  end, true)
   map("replace", function()
     editor.open(s, true)
-  end)
-  map("copy", function()
-    s.call("copy")
-  end)
+  end, true)
+  local function copy()
+    clipboard.copy(s)
+  end
+  local function toggle()
+    selection.toggle(s, copy)
+  end
+  map("select", toggle)
+  map("select_block", toggle)
+  map("copy", copy)
   map("clear", function()
     s.call("clear_cell")
     s.draw()
-  end)
+  end, true)
   map("paste", function()
-    s.call("paste")
-    s.draw()
+    clipboard.paste(s)
   end)
+  for _, name in ipairs({ "copy_selection", "cancel_selection" }) do
+    if keys[name] then
+      table.insert(help, keys[name] .. "  " .. name:gsub("_", " "))
+    end
+  end
   for _, op in ipairs({ "undo", "redo" }) do
     map(op, function()
       local result = s.call(op)
       s.sheet = result.sheet + 1
       s.goto_cell(result.pos)
-    end)
+    end, true)
   end
   local function cycle(step)
+    selection.finish(s)
     s.sheet = (s.sheet - 1 + step) % #s.session.info.sheets + 1
     s.draw()
   end
@@ -167,6 +189,7 @@ local function open(buf)
     s.draw()
   end)
   autocmd("BufUnload", function()
+    selection.finish(s)
     if s.session then
       s.session.close()
     end
@@ -176,6 +199,7 @@ local function open(buf)
     if s.session then
       s.session.close()
     end
+    selection.finish(s)
     s.session, s.sheet, s.positions, s.viewport = session, 1, {}, nil
     for i in ipairs(session.info.sheets) do
       s.positions[i] = { top = 1, left = 1, row = 1, col = 1 }
@@ -210,6 +234,8 @@ local function open(buf)
     s.draw()
   end
   function s.select_sheet()
+    selection.finish(s)
+    s.draw()
     vim.ui.select(s.session.info.sheets, { prompt = "Worksheet" }, function(_, i)
       if i and api.nvim_buf_is_loaded(buf) then
         s.sheet = i

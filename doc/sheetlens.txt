@@ -31,12 +31,33 @@ gg G            first last              First and last populated rows
 <CR> i          edit insert             Edit current cell
 c               replace                 Start with a blank editor
 dd              clear                   Clear cell
-yy p            copy paste              Copy or paste a value or exact formula
+yy p            copy paste              Copy a cell or paste from a register
+v <C-v>         select select_block     Start a rectangular selection
+y               copy_selection          Copy selected cells
+<Esc>           cancel_selection        Leave selection mode
 u <C-r>         undo redo               Workbook-wide history
 H L             prev_sheet next_sheet   Previous or next worksheet
 gs              select_sheet            Choose worksheet
 / n             search next_match       Case-insensitive literal search
 ?               help                    Show active mappings
+
+CLIPBOARD                                               *sheetlens-clipboard*
+
+Use v2j2ly to copy a 3-by-3 rectangle. Move to another cell and press p to
+paste there. Select the destination first to fill it with a single cell or
+paste a matching rectangle. One u undoes the entire paste. The limit is
+100,000 cells. Invalid dimensions and locked cells cancel the whole paste.
+
+The default register follows 'clipboard'. With unnamedplus, yy and p use the
+system clipboard. Use "+yy, "+y or "+p explicitly, or prefix the mapping with
+"* or a named register such as "a. If no provider is available, ordinary
+copy and paste still work internally. See |provider-clipboard|.
+
+Other applications receive tab-separated values, with cached formula results
+when available. Within Neovim, matching register text restores typed cells
+and exact formulas across workbooks. Destination formatting stays in place.
+External numbers, ISO dates and booleans are recognized. External formulas
+remain text. Empty fields clear cells. An empty external clipboard is ignored.
 
 CONFIGURATION                                           *sheetlens-config*
 
@@ -46,6 +67,7 @@ false. Example: >lua
     require('sheetlens').setup({
       auto_open = true,
       backup = true,
+      clipboard = { highlight_on_yank = true, highlight_duration = 200 },
       sheet_bar = true,
       formula_bar = true,
       grid = {
@@ -57,7 +79,8 @@ false. Example: >lua
     })
 <
 Highlight groups link to your colorscheme by default. Override SheetLensAxis,
-SheetLensCell, SheetLensHeader and SheetLensFormula to change the appearance.
+SheetLensCell, SheetLensHeader, SheetLensFormula, SheetLensSelection and
+SheetLensYank to change the appearance. The yank duration is in milliseconds.
 
 SAVING                                                  *sheetlens-saving*
 
