@@ -1,0 +1,72 @@
+*sheetlens.txt*    View and edit existing Excel workbooks
+
+                                                        *sheetlens*
+Open an .xlsx file with :edit or |:SheetLens|. Move with hjkl, press Enter to
+edit a cell, then Enter to accept or Escape to cancel. Use :write to save all
+worksheets. Use :quit! to discard unsaved changes.
+
+COMMANDS                                                *sheetlens-commands*
+
+:SheetLens {path}                                       *:SheetLens*
+        Open an existing workbook. Also works with auto_open disabled.
+
+:SheetLensGoto {address}                                *:SheetLensGoto*
+        Select a cell by address, for example :SheetLensGoto AA20.
+
+:SheetLensSheets                                        *:SheetLensSheets*
+        Choose a worksheet. Positions are remembered per sheet.
+
+:SheetLensInfo                                          *:SheetLensInfo*
+        Show the workbook path, sheet names, address and full raw cell value.
+
+:SheetLensReload[!]                                     *:SheetLensReload*
+        Reload from disk. The bang discards unsaved edits and history.
+
+MAPPINGS                                                *sheetlens-mappings*
+
+Default         Configuration key       Action ~
+h j k l         left down up right      Move one cell or use a count
+gg G            first last              First and last populated rows
+0 $             row_start row_end       Populated bounds of the row
+<CR> i          edit insert             Edit current cell
+c               replace                 Start with a blank editor
+dd              clear                   Clear cell
+yy p            copy paste              Copy or paste a value or exact formula
+u <C-r>         undo redo               Workbook-wide history
+H L             prev_sheet next_sheet   Previous or next worksheet
+gs              select_sheet            Choose worksheet
+/ n             search next_match       Case-insensitive literal search
+?               help                    Show active mappings
+
+CONFIGURATION                                           *sheetlens-config*
+
+All settings are optional. Pass an absolute path for backend to override the
+default target/release/sheetlens executable. Disable individual keys with
+false. Example: >lua
+    require('sheetlens').setup({
+      auto_open = true,
+      backup = true,
+      sheet_bar = true,
+      formula_bar = true,
+      grid = {
+        column_width = 14, max_column_width = 40,
+        show_row_numbers = true, show_column_headers = true,
+        highlight_active_cell = true,
+      },
+      keymaps = { edit = '<CR>', clear = false },
+    })
+<
+Highlight groups link to your colorscheme by default. Override SheetLensAxis,
+SheetLensCell, SheetLensHeader and SheetLensFormula to change the appearance.
+
+SAVING                                                  *sheetlens-saving*
+
+An empty edit clears the cell. Use a leading apostrophe for literal text and
+an equals sign for a formula. Use YYYY-MM-DD in date-formatted cells. Cached
+formula results marked ~ may be stale. Excel recalculates on reopening.
+
+A write replaces the previous .xlsx.bak backup and updates the workbook after
+checking for external changes. Keep the buffer open if a write fails. The
+session is held in memory. Keep independent copies of important workbooks.
+
+ vim:tw=78:ts=8:noet:ft=help:norl:
