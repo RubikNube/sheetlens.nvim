@@ -16,11 +16,28 @@ COMMANDS                                                *sheetlens-commands*
 :SheetLensSheets                                        *:SheetLensSheets*
         Choose a worksheet. Positions are remembered per sheet.
 
+:SheetLensSort {column} {asc|desc} [header]             *:SheetLensSort*
+        Sort a selection by worksheet column letter. For example,
+        :SheetLensSort B asc sorts all selected rows by B.
+        :SheetLensSort C desc header keeps the first selected row fixed.
+        See |sheetlens-sort|.
+
 :SheetLensInfo                                          *:SheetLensInfo*
         Show the workbook path, sheet names, address and full raw cell value.
 
 :SheetLensReload[!]                                     *:SheetLensReload*
         Reload from disk. The bang discards unsaved edits and history.
+
+SORTING                                                 *sheetlens-sort*
+
+Select a rectangle with v or CTRL-V, then press gS. The first choices are
+the cursor column, ascending order and sorting all rows. Include every column
+that should move together. Formats stay at their original addresses.
+Ascending order compares numbers and dates by serial value, then text without
+regard to case, booleans and errors. Ties stay in order. Blanks always sort
+last. Formulas, merges and protected regions in the data rows prevent sorting.
+A fixed header may contain formulas. Select up to 100,000 cells. Cancel to
+keep the selection. One u undoes the entire sort. Use :write to save.
 
 MAPPINGS                                                *sheetlens-mappings*
 
@@ -37,6 +54,7 @@ y               copy_selection          Copy selected cells
 <Esc>           cancel_selection        Leave selection mode
 u <C-r>         undo redo               Workbook-wide history
 H L             prev_sheet next_sheet   Previous or next worksheet
+gS              sort                    Sort selected rows
 gs              select_sheet            Choose worksheet
 / n             search next_match       Case-insensitive literal search
 ?               help                    Show active mappings

@@ -1,24 +1,10 @@
 use crate::{
-    cell::{address, contains, Pos, Value, LIMIT},
+    cell::{address, contains, validate_range, Pos, Value, MAX_CELLS},
     workbook::Sheet,
     Change, Request,
 };
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value as Json};
-
-const MAX_CELLS: usize = 100_000;
-
-fn validate(start: Pos, (rows, cols): Pos) -> Result<()> {
-    ensure!(
-        rows > 0 && cols > 0 && rows.saturating_mul(cols) <= MAX_CELLS as u32,
-        "Select between 1 and 100,000 cells"
-    );
-    ensure!(
-        rows <= LIMIT.0 - start.0 + 1 && cols <= LIMIT.1 - start.1 + 1,
-        "Range exceeds worksheet boundaries"
-    );
-    Ok(())
-}
 
 fn append_field(out: &mut String, field: &str) {
     if field.contains(['\n', '\r', '\t', '"']) {
@@ -88,7 +74,7 @@ fn parse_tsv(text: &str) -> Result<Vec<Vec<String>>> {
 }
 
 pub fn copy(s: &Sheet, mac: bool, start: Pos, size: Pos) -> Result<Json> {
-    validate(start, size)?;
+    validate_range(start, size)?;
     let mut text = String::new();
     let mut values = Vec::new();
     for r in 0..size.0 {
@@ -156,7 +142,7 @@ pub fn paste(s: &Sheet, mac: bool, start: Pos, q: &Request) -> Result<Vec<Change
     } else {
         (q.rows, q.cols)
     };
-    validate(start, dest)?;
+    validate_range(start, dest)?;
     let fill = size == (1, 1);
     ensure!(
         fill || dest == size,
@@ -217,10 +203,10 @@ mod tests {
 
     #[test]
     fn bounds() {
-        assert!(validate((1, 1), (1000, 100)).is_ok());
-        assert!(validate((1, 1), (1001, 100)).is_err());
-        assert!(validate(LIMIT, (2, 1)).is_err());
-        assert!(validate(LIMIT, (1, 1)).is_ok());
+        assert!(validate_range((1, 1), (1000, 100)).is_ok());
+        assert!(validate_range((1, 1), (1001, 100)).is_err());
+        assert!(validate_range(crate::cell::LIMIT, (2, 1)).is_err());
+        assert!(validate_range(crate::cell::LIMIT, (1, 1)).is_ok());
         assert!(parse_tsv(&"\t".repeat(100000)).is_err());
     }
 

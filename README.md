@@ -45,6 +45,7 @@ Once installed, use `nvim budget.xlsx`, `:edit budget.xlsx` or
 | `y` / `p` / Escape in a selection | Copy / paste / cancel |
 | `"+yy` / `"+p` | Use the system clipboard explicitly |
 | `u` / Ctrl-R | Undo / redo, including across worksheets |
+| `gS` in a selection | Sort rows by one column |
 | `H L gs` | Previous sheet, next sheet or sheet picker |
 | `/` and `n` | Find literal text on this sheet and repeat the search |
 | `?` | Show configured keys |
@@ -89,6 +90,28 @@ copy and paste fall back to an internal clipboard with a warning. Check
   tabs or newlines and double any embedded quotes. Numbers, booleans and
   ISO dates are recognized. External formulas stay literal text. Empty fields
   clear cells, while an empty external clipboard leaves the sheet unchanged.
+
+## Sort a selection
+
+Select the full width of the records you want to keep together with `v` or
+`Ctrl-v`. Press `gS` and choose a column, direction and whether to keep the
+first selected row fixed. The first choices are the cursor column, ascending
+order and sorting all rows. You can also use a command with the worksheet
+column letter inside the selection.
+
+- `:SheetLensSort B asc` sorts all selected rows by column B.
+- `:SheetLensSort C desc header` keeps the first row fixed and sorts the
+  remaining rows by column C, largest first.
+
+Only values inside the rectangle move. Formatting stays at each address.
+Equal keys keep their original order. Ascending order puts numbers and dates
+first (using Excel serial values), followed by case-insensitive text, booleans
+and errors. Blank cells come last in both directions.
+
+The limit is 100,000 selected cells. Formulas, merged cells or protected
+regions in the rows being sorted cancel the entire operation. A fixed header
+can contain formulas. Cancellation or an error keeps the selection active.
+Use `u` to undo the whole sort, `Ctrl-r` to redo it and `:w` to save.
 
 ## Saving and limitations
 
@@ -136,6 +159,7 @@ require("sheetlens").setup({
     clear = "dd",
     copy = "yy",
     paste = "p",
+    sort = "gS",
     select = "v",
     select_block = "<C-v>",
     copy_selection = "y",

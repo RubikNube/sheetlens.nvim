@@ -182,6 +182,52 @@ class Integration(unittest.TestCase):
         self.assertTrue(self.start()["readonly"])
         with self.assertRaises(ValueError):
             self.call("clear_cell")
+        with self.assertRaises(ValueError):
+            self.call("sort_range", rows=2, cols=2, column=1, direction="asc")
+
+    def test_sort_roundtrip(self):
+        self.start()
+        self.call("paste_range", "A2", text="low\t2\toutside\ntie\t10\tfixed\nempty\t\t")
+        options = dict(rows=4, cols=2, column=2, direction="asc")
+        self.call("sort_range", **options)
+        self.call("sort_range", **options)  # Already sorted, no new undo step.
+        self.call("save")
+        sheet = openpyxl.load_workbook(self.path).active
+        self.assertEqual([[c.value for c in row] for row in sheet["A1:B4"]],
+                         [["low", 2], ["München", 10], ["tie", 10], ["empty", None]])
+        self.assertEqual(sheet["B1"].number_format, "0.00")
+        self.assertEqual(sheet["C2"].value, "outside")
+        self.assertTrue(self.call("undo")["dirty"])
+        self.assertEqual(self.call("get_cell", "A1")["raw"], "München")
+        self.assertFalse(self.call("redo")["dirty"])
+
+    def test_sort_guards(self):
+        self.start()
+        for addr, options, message in [
+            ("A1", dict(cols=3), "C1"), ("D2", dict(column=4), "merged"),
+            ("B8", dict(column=2), "C8"), ("A1", dict(sheet=2), "Protected"),
+            ("A1", dict(column=3), "outside"), ("A1", dict(rows=50001), "100,000"),
+            ("A1", dict(direction="bad"), "asc"), ("A1", dict(rows=1, header=True), "header"),
+            ("A1048576", {}, "boundaries"),
+        ]:
+            with self.assertRaisesRegex(ValueError, message):
+                self.call("sort_range", addr, **(dict(rows=2, cols=2, column=1, direction="asc") | options))
+        self.assertFalse(self.call("get_range", rows=1, cols=1)["dirty"])
+        with self.assertRaisesRegex(ValueError, "No more changes"):
+            self.call("undo")
+        self.call("paste_range", "A2", text="b\t1\na\t2")
+        self.call("sort_range", rows=3, cols=3, column=1, direction="asc", header=True)
+        self.assertEqual(self.call("get_cell", "A2")["raw"], "a")
+        self.assertEqual(self.call("get_cell", "C1")["raw"], "=B1*2")
+
+    def test_sort_neovim(self):
+        book = openpyxl.Workbook()
+        for row in [("Name", "Score"), ("One", 1), ("Three", 3), ("Two", 2)]:
+            book.active.append(row)
+        book.save(self.path)
+        self.neovim("sort")
+        sheet = openpyxl.load_workbook(self.path).active
+        self.assertEqual(list(sheet.values), [("Name", "Score"), ("One", 1), ("Two", 2), ("Three", 3)])
 
     def test_atomic_paste(self):
         self.start()

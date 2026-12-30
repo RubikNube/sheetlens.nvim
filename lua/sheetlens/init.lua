@@ -3,6 +3,7 @@ local backend = require("sheetlens.backend")
 local grid = require("sheetlens.grid")
 local clipboard = require("sheetlens.clipboard")
 local selection = require("sheetlens.selection")
+local sort = require("sheetlens.sort")
 local editor = require("sheetlens.editor")
 local M = {}
 local group = api.nvim_create_augroup("SheetLens", { clear = true })
@@ -30,6 +31,7 @@ local defaults = {
     copy_selection = "y",
     cancel_selection = "<Esc>",
     paste = "p",
+    sort = "gS",
     next_sheet = "L",
     prev_sheet = "H",
     select_sheet = "gs",
@@ -128,6 +130,9 @@ local function mappings(s)
     s.call("clear_cell")
     s.draw()
   end, true)
+  map("sort", function()
+    sort.prompt(s)
+  end)
   map("paste", function()
     clipboard.paste(s)
   end)
@@ -263,6 +268,9 @@ local function open(buf)
   local function command(name, fn, opts)
     api.nvim_buf_create_user_command(buf, "SheetLens" .. name, fn, opts or {})
   end
+  command("Sort", function(args)
+    sort.command(s, args.fargs)
+  end, { nargs = "+" })
   command("Sheets", s.select_sheet)
   command("Goto", function(args)
     local col, row = args.args:upper():match("^([A-Z]+)(%d+)$")

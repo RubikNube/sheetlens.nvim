@@ -1,5 +1,6 @@
 mod cell;
 mod clipboard;
+mod sort;
 mod workbook;
 mod writer;
 use anyhow::{bail, ensure, Context, Result};
@@ -25,6 +26,9 @@ struct Request {
     text: String,
     backup: Option<bool>,
     snapshot: Option<String>,
+    column: u32,
+    direction: String,
+    header: bool,
 }
 struct Edit {
     sheet: usize,
@@ -198,11 +202,13 @@ impl Session {
                 let at = best.context("No matching cell")?;
                 Ok(json!({"pos":at,"addr":address(at)}))
             }
-            "set_cell" | "clear_cell" | "paste_range" => {
+            "set_cell" | "clear_cell" | "paste_range" | "sort_range" => {
                 if let Some(reason) = &b.readonly {
                     bail!("{reason}")
                 }
-                let changes = if q.op == "paste_range" {
+                let changes = if q.op == "sort_range" {
+                    sort::sort(s, mac, p, &q)?
+                } else if q.op == "paste_range" {
                     clipboard::paste(s, mac, p, &q)?
                 } else {
                     s.check(p)?;

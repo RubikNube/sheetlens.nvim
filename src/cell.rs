@@ -6,6 +6,20 @@ use std::collections::HashMap;
 pub type Pos = (u32, u32);
 pub const LIMIT: Pos = (1048576, 16384);
 
+pub const MAX_CELLS: usize = 100_000;
+
+pub fn validate_range(start: Pos, (rows, cols): Pos) -> Result<()> {
+    ensure!(
+        rows > 0 && cols > 0 && rows.saturating_mul(cols) <= MAX_CELLS as u32,
+        "Select between 1 and 100,000 cells"
+    );
+    ensure!(
+        rows <= LIMIT.0 - start.0 + 1 && cols <= LIMIT.1 - start.1 + 1,
+        "Range exceeds worksheet boundaries"
+    );
+    Ok(())
+}
+
 pub fn pos(s: &str) -> Result<Pos> {
     let clean = s.replace('$', "").to_ascii_uppercase();
     let i = clean
@@ -151,7 +165,7 @@ pub enum Format {
     Date,
     Decimal(usize, bool, bool),
 }
-fn base(mac: bool) -> NaiveDate {
+pub fn base(mac: bool) -> NaiveDate {
     if mac {
         NaiveDate::from_ymd_opt(1904, 1, 1)
     } else {
